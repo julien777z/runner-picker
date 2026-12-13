@@ -55,6 +55,12 @@ class TestPick:
                 id="server-error",
             ),
             pytest.param(pages_of(REPOSITORY_SCOPE, {"runners": "none"}), FALLBACK, True, id="malformed"),
+            pytest.param(
+                pages_of(REPOSITORY_SCOPE, {"total_count": 1, "runners": [{"status": "online"}]}),
+                FALLBACK,
+                True,
+                id="runner-without-labels",
+            ),
             pytest.param(pages_of(REPOSITORY_SCOPE, IncompleteRead(b"")), FALLBACK, True, id="cut-off-body"),
         ],
     )

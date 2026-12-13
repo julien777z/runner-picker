@@ -49,6 +49,9 @@ def fetcher(api_url: str, token: str) -> Fetch:
     return fetch
 
 
+# Responses are checked with the standard library into the shapes in models/runner_api.py, not
+# parsed into Pydantic models: the action installs nothing, so a package install can never stop a
+# pick from falling back to the hosted runner.
 def is_object(value: object) -> TypeGuard[dict[str, object]]:
     """Report whether a parsed JSON value is an object, whose keys JSON makes strings."""
 

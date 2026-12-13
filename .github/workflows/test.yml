@@ -52,6 +52,9 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
+      # A caller's module named like one the picker imports must not shadow it.
+      - name: Add a Shadowing Module to the Workspace
+        run: touch json.py
       - name: Pick Without Runner Access
         id: pick
         uses: ./

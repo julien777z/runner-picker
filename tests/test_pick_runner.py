@@ -15,6 +15,7 @@ from fixtures import (
     REPOSITORY,
     REPOSITORY_SCOPE,
     SCOPES,
+    WIRE_PAGE,
     FakeApi,
     page,
     pages_of,
@@ -27,6 +28,7 @@ class TestPick:
         ("responses", "expected", "warns"),
         [
             pytest.param(pages_of(REPOSITORY_SCOPE, page(1, MATCHING)), PREFERRED, False, id="online-match"),
+            pytest.param(pages_of(REPOSITORY_SCOPE, WIRE_PAGE), PREFERRED, False, id="full-api-response"),
             pytest.param(
                 pages_of(REPOSITORY_SCOPE, page(1, OFFLINE_MATCHING)), FALLBACK, False, id="offline-match"
             ),

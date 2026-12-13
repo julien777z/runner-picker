@@ -1,7 +1,7 @@
 from email.message import Message
 from urllib.error import HTTPError
 
-from models.runner_api import LabelBody, PageBody, RunnerBody
+from pick_runner.models.runner_api import Runner, RunnerLabel, RunnerPage
 
 REPOSITORY = "example-owner/example-repository"
 REPOSITORY_SCOPE = f"repos/{REPOSITORY}"
@@ -11,23 +11,36 @@ PREFERRED = ["self-hosted", "Linux", "ARM64"]
 FALLBACK = ["ubuntu-latest"]
 
 
-def runner(status: str, *labels: str) -> RunnerBody:
-    """Return one runner as the runners API serializes it."""
+def runner(status: str, *labels: str) -> Runner:
+    """Return one runner with the fields the picker reads."""
 
-    return RunnerBody(
-        id=1,
-        name="example-runner",
-        os="Linux",
-        status=status,
-        busy=False,
-        labels=[LabelBody(id=index, name=label, type="custom") for index, label in enumerate(labels)],
-    )
+    return Runner(status=status, labels=[RunnerLabel(name=label) for label in labels])
 
 
-def page(total: int, *runners: RunnerBody) -> PageBody:
+def page(total: int, *runners: Runner) -> RunnerPage:
     """Return one runners API page."""
 
-    return PageBody(total_count=total, runners=list(runners))
+    return RunnerPage(total_count=total, runners=list(runners))
+
+
+# The API sends more fields than the picker reads; it ignores the rest.
+WIRE_PAGE: object = {
+    "total_count": 1,
+    "runners": [
+        {
+            "id": 1,
+            "name": "example-runner",
+            "os": "Linux",
+            "status": "online",
+            "busy": True,
+            "labels": [
+                {"id": 1, "name": "self-hosted", "type": "read-only"},
+                {"id": 2, "name": "Linux", "type": "read-only"},
+                {"id": 3, "name": "ARM64", "type": "custom"},
+            ],
+        }
+    ],
+}
 
 
 MATCHING = runner("online", "self-hosted", "Linux", "ARM64")

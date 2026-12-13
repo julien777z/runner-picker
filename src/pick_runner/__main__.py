@@ -9,6 +9,8 @@ from typing import Final, TypeGuard
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+from pick_runner.models.runner_api import Runner, RunnerLabel, RunnerPage
+
 PAGE_SIZE: Final[int] = 100
 SKIPPED_STATUSES: Final[frozenset[int]] = frozenset({HTTPStatus.FORBIDDEN, HTTPStatus.NOT_FOUND})
 
@@ -59,45 +61,58 @@ def is_array(value: object) -> TypeGuard[list[object]]:
     return isinstance(value, list)
 
 
-def runner_labels(runner: object) -> frozenset[str] | None:
-    """Return a runner's lowercased label names while it is online, else None."""
+def parse_label(value: object) -> RunnerLabel:
+    """Read one runner label, raising ValueError when its shape is unexpected."""
 
-    if not is_object(runner):
-        raise ValueError("A runner entry is not an object")
+    name = value.get("name") if is_object(value) else None
 
-    status = runner.get("status")
-    labels = runner.get("labels")
+    if not isinstance(name, str):
+        raise ValueError("A runner label lacks a name")
+
+    return RunnerLabel(name=name)
+
+
+def parse_runner(value: object) -> Runner:
+    """Read one runner, raising ValueError when its shape is unexpected."""
+
+    status = value.get("status") if is_object(value) else None
+    labels = value.get("labels") if is_object(value) else None
 
     if not isinstance(status, str) or not is_array(labels):
         raise ValueError("A runner entry lacks its status or labels")
 
-    names = [label.get("name") if is_object(label) else None for label in labels]
+    return Runner(status=status, labels=[parse_label(label) for label in labels])
 
-    if not all(isinstance(name, str) for name in names):
-        raise ValueError("A runner label lacks a name")
 
-    return frozenset(str(name).casefold() for name in names) if status == "online" else None
+def parse_page(value: object) -> RunnerPage:
+    """Read one runners API page, raising ValueError when its shape is unexpected."""
+
+    total = value.get("total_count") if is_object(value) else None
+    runners = value.get("runners") if is_object(value) else None
+
+    if not isinstance(total, int) or not is_array(runners):
+        raise ValueError("The runners response lacks total_count or runners")
+
+    return RunnerPage(total_count=total, runners=[parse_runner(runner) for runner in runners])
 
 
 def online_runners(fetch: Fetch, scope: str) -> list[frozenset[str]]:
-    """Return the label sets of every online self-hosted runner registered to a scope."""
+    """Return the lowercased label sets of every online self-hosted runner registered to a scope."""
 
     found: list[frozenset[str]] = []
     seen = 0
     page = 1
 
     while True:
-        body = fetch(f"{scope}/actions/runners?per_page={PAGE_SIZE}&page={page}")
-        total = body.get("total_count") if is_object(body) else None
-        runners = body.get("runners") if is_object(body) else None
+        response = parse_page(fetch(f"{scope}/actions/runners?per_page={PAGE_SIZE}&page={page}"))
+        found += [
+            frozenset(label["name"].casefold() for label in runner["labels"])
+            for runner in response["runners"]
+            if runner["status"] == "online"
+        ]
+        seen += len(response["runners"])
 
-        if not isinstance(total, int) or not is_array(runners):
-            raise ValueError("The runners response lacks total_count or runners")
-
-        found += [names for names in map(runner_labels, runners) if names is not None]
-        seen += len(runners)
-
-        if seen >= total or not runners:
+        if seen >= response["total_count"] or not response["runners"]:
             return found
 
         page += 1

@@ -5,18 +5,20 @@ description = "Send a job to your self-hosted runners while one is online, and t
 authors = [{ name = "julien777z" }]
 license = "MIT"
 readme = "README.md"
+# The action runs on the runner's own python3, which is 3.10 on ubuntu-22.04.
 requires-python = ">=3.10,<4.0"
 dependencies = []
 
-[project.optional-dependencies]
-dev = [
-    "black>=26.5.1",
-    "pyright>=1.1.411",
-    "pytest>=9.1.1",
-]
-
 [tool.poetry]
 packages = [{ include = "pick_runner", from = "src" }]
+
+# Development runs the newest Python; these tools are resolved for it, not for the action's floor.
+[tool.poetry.group.dev.dependencies]
+black = { version = ">=26.12.0", python = ">=3.11" }
+pyright = { version = ">=1.1.414", python = ">=3.11" }
+pytest = { version = ">=9.2.0", python = ">=3.11" }
+# Black's own platformdirs range would otherwise resolve to the last release supporting the 3.10 floor.
+platformdirs = { version = ">=4.14.10", python = ">=3.11" }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

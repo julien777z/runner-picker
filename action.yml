@@ -30,4 +30,5 @@ runs:
         PREFERRED: ${{ inputs.preferred }}
         FALLBACK: ${{ inputs.fallback }}
         TOKEN: ${{ inputs.token }}
-      run: python3 "$GITHUB_ACTION_PATH/src/pick_runner/__main__.py"
+        PYTHONPATH: ${{ github.action_path }}/src
+      run: python3 -m pick_runner

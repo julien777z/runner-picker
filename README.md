@@ -24,7 +24,7 @@ jobs:
       runs-on: ${{ steps.pick.outputs.runs-on }}
     steps:
       - id: pick
-        uses: julien777z/runner-picker@<commit SHA>
+        uses: julien777z/runner-picker@main
         with:
           preferred: self-hosted, linux, x64
           fallback: ubuntu-latest
@@ -37,7 +37,7 @@ jobs:
       - run: echo "Running on $RUNNER_NAME"
 ```
 
-Pin the action to a full commit SHA from this repository. Call it once per fallback when jobs fall back to different runners, each step with its own `id` and job output.
+Call it once per fallback when jobs fall back to different runners, each step with its own `id` and job output.
 
 ## Inputs
 
@@ -51,10 +51,10 @@ The `runs-on` output is a JSON list of labels for `fromJSON()`.
 
 ## Local Development
 
-With Python 3.10 or later and Poetry installed:
+With the Python in `.python-version` and Poetry installed:
 
 ```sh
-poetry install --extras dev
+poetry install
 poetry run black --check .
 poetry run pyright
 poetry run pytest

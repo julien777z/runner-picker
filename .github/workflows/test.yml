@@ -1,0 +1,68 @@
+name: Test
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Run tests
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version-file: .python-version
+      - name: Install Poetry
+        run: python -m pip install --disable-pip-version-check poetry
+      - name: Install dependencies
+        run: poetry install
+      - name: Check formatting
+        run: poetry run black --check .
+      - name: Check types
+        run: poetry run pyright
+      - name: Run tests
+        run: poetry run pytest
+      - name: Lint workflows
+        uses: raven-actions/actionlint@v2
+      - name: Test current-branch action
+        id: pick
+        uses: ./
+        with:
+          preferred: self-hosted, no-such-label
+          fallback: " ubuntu-latest , "
+          token: ${{ github.token }}
+      - name: Check the fallback output
+        env:
+          RUNS_ON: ${{ steps.pick.outputs.runs-on }}
+        run: test "$RUNS_ON" = '["ubuntu-latest"]'
+
+  test-action:
+    name: Run the action on the runner's own Python
+    if: ${{ github.event_name != 'pull_request' || github.event.pull_request.draft == false }}
+    # The oldest python3 a GitHub-hosted runner ships (3.10), with no setup-python.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      # A caller's module named like one the picker imports must not shadow it.
+      - name: Add a Shadowing Module to the Workspace
+        run: touch json.py
+      - name: Pick Without Runner Access
+        id: pick
+        uses: ./
+        with:
+          preferred: self-hosted, no-such-label
+          fallback: " ubuntu-latest , "
+          token: ${{ github.token }}
+      - name: Check the fallback output
+        env:
+          RUNS_ON: ${{ steps.pick.outputs.runs-on }}
+        run: test "$RUNS_ON" = '["ubuntu-latest"]'

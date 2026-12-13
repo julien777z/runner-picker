@@ -5,8 +5,8 @@ description = "Send a job to your self-hosted runners while one is online, and t
 authors = [{ name = "julien777z" }]
 license = "MIT"
 readme = "README.md"
-requires-python = ">=3.12,<4.0"
-dependencies = ["pydantic>=2.13.5,<3"]
+requires-python = ">=3.10,<4.0"
+dependencies = []
 
 [project.optional-dependencies]
 dev = [
@@ -16,22 +16,22 @@ dev = [
 ]
 
 [tool.poetry]
-packages = [{ include = "pick_runner", from = ".github/scripts" }]
+packages = [{ include = "pick_runner", from = "src" }]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = [".github/scripts"]
+pythonpath = ["src"]
 addopts = "-ra"
 filterwarnings = ["error"]
 
 [tool.black]
 line-length = 110
-target-version = ["py312"]
+target-version = ["py310"]
 
 [tool.pyright]
-include = [".github/scripts", "tests"]
-extraPaths = [".github/scripts"]
-pythonVersion = "3.12"
+include = ["src", "tests"]
+extraPaths = ["src"]
+pythonVersion = "3.10"
 typeCheckingMode = "strict"
 reportUnknownMemberType = "error"
 reportUnknownVariableType = "error"

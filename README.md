@@ -10,6 +10,7 @@ Send a job to your self-hosted runners while one is online, and to another runne
 - Counts busy runners as available, so jobs wait for your runners rather than move.
 - Falls back, with a warning, when the runners can't be read.
 - Takes labels as comma-separated lists and returns a value for `runs-on`.
+- Runs on the runner's own `python3` (3.10 or later) with only the standard library, installing nothing and leaving the job's Python as it was.
 
 ## Example
 
@@ -50,7 +51,7 @@ The `runs-on` output is a JSON list of labels for `fromJSON()`.
 
 ## Local Development
 
-With Python 3.12 and Poetry installed:
+With Python 3.10 or later and Poetry installed:
 
 ```sh
 poetry install --extras dev

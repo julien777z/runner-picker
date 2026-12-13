@@ -23,17 +23,6 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Set Up Python
-      uses: actions/setup-python@v7
-      with:
-        python-version-file: ${{ github.action_path }}/.python-version
-
-    - name: Install Runner Picker
-      shell: bash
-      run: |
-        python3 -m venv "$RUNNER_TEMP/runner-picker"
-        "$RUNNER_TEMP/runner-picker/bin/pip" install --quiet --disable-pip-version-check "$GITHUB_ACTION_PATH"
-
     - name: Pick Runner
       id: pick
       shell: bash
@@ -41,4 +30,4 @@ runs:
         PREFERRED: ${{ inputs.preferred }}
         FALLBACK: ${{ inputs.fallback }}
         TOKEN: ${{ inputs.token }}
-      run: '"$RUNNER_TEMP/runner-picker/bin/python" -m pick_runner'
+      run: python3 "$GITHUB_ACTION_PATH/src/pick_runner/__main__.py"

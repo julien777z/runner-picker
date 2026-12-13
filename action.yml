@@ -1,0 +1,44 @@
+name: Runner Picker
+description: Choose self-hosted runners while one is online, and fall back to other runners otherwise.
+branding:
+  icon: server
+  color: blue
+
+inputs:
+  preferred:
+    description: Comma-separated labels a runner must all carry to be chosen while online
+    required: true
+  fallback:
+    description: Comma-separated labels to use while no such runner is online
+    required: true
+  token:
+    description: Token that can read the repository's or organization's self-hosted runners
+    required: true
+
+outputs:
+  runs-on:
+    description: JSON label list for fromJSON() in runs-on
+    value: ${{ steps.pick.outputs.runs-on }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set Up Python
+      uses: actions/setup-python@v7
+      with:
+        python-version-file: ${{ github.action_path }}/.python-version
+
+    - name: Install Runner Picker
+      shell: bash
+      run: |
+        python3 -m venv "$RUNNER_TEMP/runner-picker"
+        "$RUNNER_TEMP/runner-picker/bin/pip" install --quiet --disable-pip-version-check "$GITHUB_ACTION_PATH"
+
+    - name: Pick Runner
+      id: pick
+      shell: bash
+      env:
+        PREFERRED: ${{ inputs.preferred }}
+        FALLBACK: ${{ inputs.fallback }}
+        TOKEN: ${{ inputs.token }}
+      run: '"$RUNNER_TEMP/runner-picker/bin/python" -m pick_runner'

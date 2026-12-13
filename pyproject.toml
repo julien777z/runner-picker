@@ -1,0 +1,42 @@
+[project]
+name = "runner-picker"
+version = "0.0.0"
+description = "Send a job to your self-hosted runners while one is online, and to another runner while none is."
+authors = [{ name = "julien777z" }]
+license = "MIT"
+readme = "README.md"
+requires-python = ">=3.12,<4.0"
+dependencies = ["pydantic>=2.13.5,<3"]
+
+[project.optional-dependencies]
+dev = [
+    "black>=26.5.1",
+    "pyright>=1.1.411",
+    "pytest>=9.1.1",
+]
+
+[tool.poetry]
+packages = [{ include = "pick_runner", from = ".github/scripts" }]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".github/scripts"]
+addopts = "-ra"
+filterwarnings = ["error"]
+
+[tool.black]
+line-length = 110
+target-version = ["py312"]
+
+[tool.pyright]
+include = [".github/scripts", "tests"]
+extraPaths = [".github/scripts"]
+pythonVersion = "3.12"
+typeCheckingMode = "strict"
+reportUnknownMemberType = "error"
+reportUnknownVariableType = "error"
+reportUnusedImport = "error"
+
+[build-system]
+requires = ["poetry-core>=2.0"]
+build-backend = "poetry.core.masonry.api"

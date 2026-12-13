@@ -110,6 +110,7 @@ def online_runners(fetch: Fetch, scope: str) -> list[frozenset[str]]:
             for runner in response["runners"]
             if runner["status"] == "online"
         ]
+
         seen += len(response["runners"])
 
         if seen >= response["total_count"] or not response["runners"]:

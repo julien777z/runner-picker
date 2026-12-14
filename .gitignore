@@ -2,3 +2,6 @@ __pycache__/
 *.py[cod]
 .venv/
 .pytest_cache/
+
+# Agent working files: screenshots, recordings and notes
+.agent_sources/

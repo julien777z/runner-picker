@@ -14,8 +14,14 @@ class Runner(TypedDict):
     labels: list[RunnerLabel]
 
 
-class RunnerPage(TypedDict):
-    """One page of the runners API response, as far as the picker reads it."""
+class RunnerGroup(TypedDict):
+    """An organization's runner group, as far as the picker reads it."""
+
+    id: int
+
+
+class Page(TypedDict):
+    """One page of a list response, with its entries still unread."""
 
     total_count: int
-    runners: list[Runner]
+    entries: list[object]

@@ -12,7 +12,7 @@ inputs:
     description: Comma-separated labels to use while no such runner is online
     required: true
   token:
-    description: Token that can read the repository's or organization's self-hosted runners
+    description: Token that can read the repository's and organization's self-hosted runners
     required: true
 
 outputs:
@@ -31,6 +31,5 @@ runs:
         FALLBACK: ${{ inputs.fallback }}
         TOKEN: ${{ inputs.token }}
         PYTHONPATH: ${{ github.action_path }}/src
-      # Run from the action's own source, so the caller's files never shadow its imports.
       working-directory: ${{ github.action_path }}/src
       run: python3 -m pick_runner

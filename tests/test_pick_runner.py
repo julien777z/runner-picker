@@ -1,5 +1,6 @@
 import json
 import logging
+from http import HTTPStatus
 from http.client import IncompleteRead
 from pathlib import Path
 
@@ -7,61 +8,111 @@ import pytest
 
 from fixtures import (
     FALLBACK,
+    GROUP_RUNNERS,
+    GROUP_WITHOUT_ID,
     MATCHING,
     OFFLINE_MATCHING,
-    ORGANIZATION_SCOPE,
+    ONE_GROUP,
     OTHER_LABELS,
     PREFERRED,
     REPOSITORY,
-    REPOSITORY_SCOPE,
-    SCOPES,
+    REPOSITORY_RUNNERS,
+    VISIBLE_GROUPS,
     WIRE_PAGE,
     FakeApi,
-    page,
     pages_of,
+    runners,
 )
 from pick_runner.__main__ import labels, main, pick
 
 
-class TestPick:
+class TestPickRunner:
+    """Test which runner the action sends a job to."""
+
     @pytest.mark.parametrize(
         ("responses", "expected", "warns"),
         [
-            pytest.param(pages_of(REPOSITORY_SCOPE, page(1, MATCHING)), PREFERRED, False, id="online-match"),
-            pytest.param(pages_of(REPOSITORY_SCOPE, WIRE_PAGE), PREFERRED, False, id="full-api-response"),
             pytest.param(
-                pages_of(REPOSITORY_SCOPE, page(1, OFFLINE_MATCHING)), FALLBACK, False, id="offline-match"
+                pages_of(REPOSITORY_RUNNERS, runners(1, MATCHING)), PREFERRED, False, id="online-match"
+            ),
+            pytest.param(pages_of(REPOSITORY_RUNNERS, WIRE_PAGE), PREFERRED, False, id="full-api-response"),
+            pytest.param(
+                pages_of(REPOSITORY_RUNNERS, runners(1, OFFLINE_MATCHING)),
+                FALLBACK,
+                False,
+                id="offline-match",
             ),
             pytest.param(
-                pages_of(REPOSITORY_SCOPE, page(1, OTHER_LABELS)), FALLBACK, False, id="missing-label"
+                pages_of(REPOSITORY_RUNNERS, runners(1, OTHER_LABELS)), FALLBACK, False, id="missing-label"
             ),
             pytest.param(
-                {**pages_of(REPOSITORY_SCOPE, 403), **pages_of(ORGANIZATION_SCOPE, page(1, MATCHING))},
+                pages_of(REPOSITORY_RUNNERS, runners(2, OTHER_LABELS), runners(2, MATCHING)),
+                PREFERRED,
+                False,
+                id="second-page",
+            ),
+            pytest.param(
+                {
+                    **pages_of(REPOSITORY_RUNNERS, runners(0)),
+                    **pages_of(VISIBLE_GROUPS, ONE_GROUP),
+                    **pages_of(GROUP_RUNNERS, runners(1, MATCHING)),
+                },
                 PREFERRED,
                 False,
                 id="organization-runner",
             ),
             pytest.param(
-                pages_of(REPOSITORY_SCOPE, page(2, OTHER_LABELS), page(2, MATCHING)),
+                {
+                    **pages_of(REPOSITORY_RUNNERS, HTTPStatus.INTERNAL_SERVER_ERROR),
+                    **pages_of(VISIBLE_GROUPS, ONE_GROUP),
+                    **pages_of(GROUP_RUNNERS, runners(1, MATCHING)),
+                },
                 PREFERRED,
                 False,
-                id="second-page",
+                id="organization-runner-after-server-error",
             ),
-            pytest.param({**pages_of(REPOSITORY_SCOPE, 403)}, FALLBACK, True, id="no-readable-scope"),
             pytest.param(
-                {**pages_of(REPOSITORY_SCOPE, 500), **pages_of(ORGANIZATION_SCOPE, page(1, OTHER_LABELS))},
+                {
+                    **pages_of(REPOSITORY_RUNNERS, runners(0)),
+                    **pages_of(VISIBLE_GROUPS, {"total_count": 0, "runner_groups": []}),
+                    **pages_of(GROUP_RUNNERS, runners(1, MATCHING)),
+                },
+                FALLBACK,
+                False,
+                id="group-closed-to-repository",
+            ),
+            pytest.param(
+                {
+                    **pages_of(REPOSITORY_RUNNERS, runners(0)),
+                    **pages_of(VISIBLE_GROUPS, HTTPStatus.FORBIDDEN),
+                },
                 FALLBACK,
                 True,
-                id="server-error",
+                id="unreadable-organization",
             ),
-            pytest.param(pages_of(REPOSITORY_SCOPE, {"runners": "none"}), FALLBACK, True, id="malformed"),
             pytest.param(
-                pages_of(REPOSITORY_SCOPE, {"total_count": 1, "runners": [{"status": "online"}]}),
+                pages_of(REPOSITORY_RUNNERS, HTTPStatus.FORBIDDEN), FALLBACK, True, id="unreadable-repository"
+            ),
+            pytest.param(
+                {
+                    **pages_of(REPOSITORY_RUNNERS, runners(0)),
+                    **pages_of(VISIBLE_GROUPS, GROUP_WITHOUT_ID),
+                    **pages_of(GROUP_RUNNERS, runners(1, MATCHING)),
+                },
+                FALLBACK,
+                True,
+                id="group-without-id",
+            ),
+            pytest.param(pages_of(REPOSITORY_RUNNERS, {"runners": "none"}), FALLBACK, True, id="malformed"),
+            pytest.param(
+                pages_of(REPOSITORY_RUNNERS, {"total_count": 1, "runners": [{"status": "online"}]}),
                 FALLBACK,
                 True,
                 id="runner-without-labels",
             ),
-            pytest.param(pages_of(REPOSITORY_SCOPE, IncompleteRead(b"")), FALLBACK, True, id="cut-off-body"),
+            pytest.param(
+                pages_of(REPOSITORY_RUNNERS, IncompleteRead(b"")), FALLBACK, True, id="cut-off-body"
+            ),
         ],
     )
     def test_picks(
@@ -71,42 +122,49 @@ class TestPick:
         warns: bool,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
+        """Test that a job moves to its fallback only without a usable runner, warning when one was unread."""
+
         with caplog.at_level(logging.WARNING):
-            assert pick(FakeApi(responses), SCOPES, PREFERRED, FALLBACK) == expected
+            assert pick(FakeApi(responses), REPOSITORY, PREFERRED, FALLBACK) == expected
 
         assert any("::warning::" in record.message for record in caplog.records) is warns
 
-    def test_matches_labels_case_insensitively(self) -> None:
-        api = FakeApi(pages_of(REPOSITORY_SCOPE, page(1, MATCHING)))
+    def test_label_case_is_ignored(self) -> None:
+        """Test that labels match in any case, as GitHub matches them."""
 
-        assert pick(api, SCOPES, ["SELF-HOSTED", "linux"], FALLBACK) == ["SELF-HOSTED", "linux"]
+        api = FakeApi(pages_of(REPOSITORY_RUNNERS, runners(1, MATCHING)))
 
+        assert pick(api, REPOSITORY, ["SELF-HOSTED", "linux"], FALLBACK) == ["SELF-HOSTED", "linux"]
 
-class TestLabels:
-    def test_trims_and_drops_empty_entries(self) -> None:
+    def test_labels_are_trimmed(self) -> None:
+        """Test that spaces and empty entries around commas are dropped."""
+
         assert labels("fallback", " ubuntu-latest , ,") == ["ubuntu-latest"]
 
-    def test_rejects_an_empty_list(self) -> None:
+    def test_empty_label_list_is_refused(self) -> None:
+        """Test that an input naming no label fails the step."""
+
         with pytest.raises(SystemExit, match="preferred input needs at least one label"):
             labels("preferred", " , ")
 
+    def test_empty_token_is_refused(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Test that a missing secret fails the step instead of always falling back."""
 
-class TestMain:
-    def test_rejects_an_empty_token(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("TOKEN", "")
 
         with pytest.raises(SystemExit, match="token input is empty"):
             main()
 
-    def test_writes_the_fallback_when_runners_are_unreadable(
+    def test_unreachable_api_writes_the_fallback(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
     ) -> None:
+        """Test that the step output holds the fallback when GitHub can't be reached."""
+
         output = tmp_path / "output"
         monkeypatch.setenv("TOKEN", "test-token")
         monkeypatch.setenv("PREFERRED", ", ".join(PREFERRED))
         monkeypatch.setenv("FALLBACK", ", ".join(FALLBACK))
         monkeypatch.setenv("GITHUB_REPOSITORY", REPOSITORY)
-        monkeypatch.setenv("GITHUB_REPOSITORY_OWNER", "example-owner")
         monkeypatch.setenv("GITHUB_API_URL", "http://127.0.0.1:9")
         monkeypatch.setenv("GITHUB_OUTPUT", str(output))
 

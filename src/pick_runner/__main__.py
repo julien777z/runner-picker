@@ -7,12 +7,12 @@ from http import HTTPStatus
 from http.client import HTTPException
 from typing import Final, TypeGuard
 from urllib.error import HTTPError
+from urllib.parse import quote
 from urllib.request import Request, urlopen
 
-from pick_runner.models.runner_api import Runner, RunnerLabel, RunnerPage
+from pick_runner.models.runner_api import Page, Runner, RunnerGroup, RunnerLabel
 
 PAGE_SIZE: Final[int] = 100
-SKIPPED_STATUSES: Final[frozenset[int]] = frozenset({HTTPStatus.FORBIDDEN, HTTPStatus.NOT_FOUND})
 
 logger = logging.getLogger(__name__)
 
@@ -49,9 +49,6 @@ def fetcher(api_url: str, token: str) -> Fetch:
     return fetch
 
 
-# Responses are checked with the standard library into the shapes in models/runner_api.py, not
-# parsed into Pydantic models: the action installs nothing, so a package install can never stop a
-# pick from falling back.
 def is_object(value: object) -> TypeGuard[dict[str, object]]:
     """Report whether a parsed JSON value is an object, whose keys JSON makes strings."""
 
@@ -87,77 +84,107 @@ def parse_runner(value: object) -> Runner:
     return Runner(status=status, labels=[parse_label(label) for label in labels])
 
 
-def parse_page(value: object) -> RunnerPage:
-    """Read one runners API page, raising ValueError when its shape is unexpected."""
+def parse_group(value: object) -> RunnerGroup:
+    """Read one runner group, raising ValueError when its shape is unexpected."""
+
+    identifier = value.get("id") if is_object(value) else None
+
+    if not isinstance(identifier, int):
+        raise ValueError("A runner group lacks its id")
+
+    return RunnerGroup(id=identifier)
+
+
+def parse_page(value: object, field: str) -> Page:
+    """Read one page of a list response, raising ValueError when its shape is unexpected."""
 
     total = value.get("total_count") if is_object(value) else None
-    runners = value.get("runners") if is_object(value) else None
+    entries = value.get(field) if is_object(value) else None
 
-    if not isinstance(total, int) or not is_array(runners):
-        raise ValueError("The runners response lacks total_count or runners")
+    if not isinstance(total, int) or not is_array(entries):
+        raise ValueError(f"The response lacks total_count or {field}")
 
-    return RunnerPage(total_count=total, runners=[parse_runner(runner) for runner in runners])
+    return Page(total_count=total, entries=entries)
 
 
-def online_runners(fetch: Fetch, scope: str) -> list[frozenset[str]]:
-    """Return the lowercased label sets of every online self-hosted runner registered to a scope."""
+def read_entries(fetch: Fetch, path: str, field: str) -> list[object]:
+    """Return every entry of a paginated list response."""
 
-    found: list[frozenset[str]] = []
-    seen = 0
+    entries: list[object] = []
+    separator = "&" if "?" in path else "?"
     page = 1
 
     while True:
-        response = parse_page(fetch(f"{scope}/actions/runners?per_page={PAGE_SIZE}&page={page}"))
-        found += [
-            frozenset(label["name"].casefold() for label in runner["labels"])
-            for runner in response["runners"]
-            if runner["status"] == "online"
-        ]
+        response = parse_page(fetch(f"{path}{separator}per_page={PAGE_SIZE}&page={page}"), field)
+        entries += response["entries"]
 
-        seen += len(response["runners"])
-
-        if seen >= response["total_count"] or not response["runners"]:
-            return found
+        if len(entries) >= response["total_count"] or not response["entries"]:
+            return entries
 
         page += 1
 
 
-def online(fetch: Fetch, scopes: list[str], preferred: list[str]) -> bool:
-    """Report whether an online runner in any readable scope carries every preferred label."""
+def read_runners(fetch: Fetch, path: str) -> list[Runner]:
+    """Return the self-hosted runners listed under a repository or runner group path."""
 
-    wanted = {label.casefold() for label in preferred}
-    skipped: list[str] = []
-
-    for scope in scopes:
-        try:
-            registered = online_runners(fetch, scope)
-        except HTTPError as error:
-            error.close()
-
-            if error.code not in SKIPPED_STATUSES:
-                raise
-
-            skipped.append(f"{scope}: HTTP {error.code}")
-            continue
-
-        if any(wanted <= names for names in registered):
-            return True
-
-    if len(skipped) == len(scopes):
-        logger.warning("::warning::Could not read any runners (%s)", "; ".join(skipped))
-
-    return False
+    return [parse_runner(entry) for entry in read_entries(fetch, f"{path}/runners", "runners")]
 
 
-def pick(fetch: Fetch, scopes: list[str], preferred: list[str], fallback: list[str]) -> list[str]:
-    """Choose the preferred labels while a matching runner is online, else the fallback."""
+def repository_runners(fetch: Fetch, repository: str) -> list[Runner]:
+    """Return the runners registered to the repository."""
+
+    return read_runners(fetch, f"repos/{repository}/actions")
+
+
+def organization_runners(fetch: Fetch, repository: str) -> list[Runner]:
+    """Return the organization's runners in the groups that the repository may use."""
+
+    owner, _, name = repository.partition("/")
+    groups = f"orgs/{owner}/actions/runner-groups"
+    visible = f"{groups}?visible_to_repository={quote(name)}"
 
     try:
-        return preferred if online(fetch, scopes, preferred) else fallback
-    except (OSError, ValueError, HTTPException) as error:
-        logger.warning("::warning::Could not check runners, using the fallback: %s", error)
+        entries = read_entries(fetch, visible, "runner_groups")
+    except HTTPError as error:
+        if error.code != HTTPStatus.NOT_FOUND:
+            raise
 
-        return fallback
+        # GitHub answers 404 when the owner is a personal account, which has no runner groups.
+        error.close()
+
+        return []
+
+    return [
+        runner for entry in entries for runner in read_runners(fetch, f"{groups}/{parse_group(entry)['id']}")
+    ]
+
+
+def matches(runner: Runner, wanted: set[str]) -> bool:
+    """Report whether a runner is online and carries every wanted label."""
+
+    return runner["status"] == "online" and wanted <= {label["name"].casefold() for label in runner["labels"]}
+
+
+def pick(fetch: Fetch, repository: str, preferred: list[str], fallback: list[str]) -> list[str]:
+    """Choose the preferred labels while a matching runner is online, else the fallback."""
+
+    wanted = {label.casefold() for label in preferred}
+    unread: list[str] = []
+
+    for scope, read in (("repository", repository_runners), ("organization", organization_runners)):
+        try:
+            if any(matches(runner, wanted) for runner in read(fetch, repository)):
+                return preferred
+        except (OSError, ValueError, HTTPException) as error:
+            unread.append(f"{scope}: {error}")
+
+            if isinstance(error, HTTPError):
+                error.close()
+
+    if unread:
+        logger.warning("::warning::Using the fallback without reading every runner (%s)", "; ".join(unread))
+
+    return fallback
 
 
 def main() -> None:
@@ -172,12 +199,9 @@ def main() -> None:
 
     preferred = labels("preferred", os.environ["PREFERRED"])
     fallback = labels("fallback", os.environ["FALLBACK"])
-    scopes = [
-        f"repos/{os.environ['GITHUB_REPOSITORY']}",
-        f"orgs/{os.environ['GITHUB_REPOSITORY_OWNER']}",
-    ]
+    fetch = fetcher(os.environ["GITHUB_API_URL"], token)
 
-    choice = pick(fetcher(os.environ["GITHUB_API_URL"], token), scopes, preferred, fallback)
+    choice = pick(fetch, os.environ["GITHUB_REPOSITORY"], preferred, fallback)
     logger.info("Selected runs-on: %s", ", ".join(choice))
 
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:

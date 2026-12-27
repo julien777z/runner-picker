@@ -1,12 +1,14 @@
 from email.message import Message
+from http import HTTPStatus
 from urllib.error import HTTPError
 
-from pick_runner.models.runner_api import Runner, RunnerLabel, RunnerPage
+from pick_runner.models.runner_api import Runner, RunnerLabel
 
 REPOSITORY = "example-owner/example-repository"
-REPOSITORY_SCOPE = f"repos/{REPOSITORY}"
-ORGANIZATION_SCOPE = "orgs/example-owner"
-SCOPES = [REPOSITORY_SCOPE, ORGANIZATION_SCOPE]
+REPOSITORY_RUNNERS = f"repos/{REPOSITORY}/actions/runners?"
+GROUPS = "orgs/example-owner/actions/runner-groups"
+VISIBLE_GROUPS = f"{GROUPS}?visible_to_repository=example-repository&"
+GROUP_RUNNERS = f"{GROUPS}/7/runners?"
 PREFERRED = ["self-hosted", "Linux", "ARM64"]
 FALLBACK = ["ubuntu-latest"]
 
@@ -17,13 +19,12 @@ def runner(status: str, *labels: str) -> Runner:
     return Runner(status=status, labels=[RunnerLabel(name=label) for label in labels])
 
 
-def page(total: int, *runners: Runner) -> RunnerPage:
-    """Return one runners API page."""
+def runners(total: int, *entries: Runner) -> object:
+    """Return one page of a runners response."""
 
-    return RunnerPage(total_count=total, runners=list(runners))
+    return {"total_count": total, "runners": list(entries)}
 
 
-# The API sends more fields than the picker reads; it ignores the rest.
 WIRE_PAGE: object = {
     "total_count": 1,
     "runners": [
@@ -42,6 +43,8 @@ WIRE_PAGE: object = {
     ],
 }
 
+ONE_GROUP: object = {"total_count": 1, "runner_groups": [{"id": 7, "name": "example-group"}]}
+GROUP_WITHOUT_ID: object = {"total_count": 1, "runner_groups": [{"name": "example-group"}]}
 
 MATCHING = runner("online", "self-hosted", "Linux", "ARM64")
 OFFLINE_MATCHING = runner("offline", "self-hosted", "Linux", "ARM64")
@@ -49,26 +52,24 @@ OTHER_LABELS = runner("online", "self-hosted", "Linux", "X64")
 
 
 class FakeApi:
-    """Serve recorded runners API responses by path, raising HTTP errors where given."""
+    """Serve recorded API responses by path, raising HTTP errors where given and 404 elsewhere."""
 
     def __init__(self, responses: dict[str, object]) -> None:
         self.responses = responses
 
     def __call__(self, path: str) -> object:
-        response = self.responses.get(path, 404)
+        response = self.responses.get(path, HTTPStatus.NOT_FOUND)
 
         if isinstance(response, BaseException):
             raise response
 
-        if isinstance(response, int):
-            raise HTTPError(path, response, "error", Message(), None)
+        if isinstance(response, HTTPStatus):
+            raise HTTPError(path, response, response.phrase, Message(), None)
 
         return response
 
 
-def pages_of(scope: str, *bodies: object) -> dict[str, object]:
-    """Map a scope's numbered page paths to their bodies."""
+def pages_of(path: str, *bodies: object) -> dict[str, object]:
+    """Map a list's numbered page paths to their bodies."""
 
-    return {
-        f"{scope}/actions/runners?per_page=100&page={number}": body for number, body in enumerate(bodies, 1)
-    }
+    return {f"{path}per_page=100&page={number}": body for number, body in enumerate(bodies, 1)}

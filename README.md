@@ -14,36 +14,41 @@ Send a job to your self-hosted runners while one is online, and to another runne
 
 ## Example
 
-Pick once, then run a job on the result:
+Name the runner once at the top of a workflow, then run every job on it:
 
 ```yaml
 jobs:
-  pick-runner:
-    runs-on: ubuntu-latest
-    outputs:
-      runs-on: ${{ steps.pick.outputs.runs-on }}
-    steps:
-      - id: pick
-        uses: julien777z/runner-picker@main
-        with:
-          preferred: self-hosted, linux, x64
-          fallback: ubuntu-latest
-          token: ${{ secrets.RUNNER_STATUS_TOKEN }}
+  runner:
+    uses: julien777z/runner-picker/.github/workflows/pick.yml@main
+    with:
+      runner: self-hosted, linux, x64
+      fallback: ubuntu-latest
+    secrets:
+      token: ${{ secrets.RUNNER_STATUS_TOKEN }}
 
   build:
-    needs: pick-runner
-    runs-on: ${{ fromJSON(needs.pick-runner.outputs.runs-on) }}
+    needs: runner
+    runs-on: ${{ fromJSON(needs.runner.outputs.runs-on) }}
     steps:
       - run: echo "Running on $RUNNER_NAME"
 ```
 
-Call it once per fallback when jobs fall back to different runners, each step with its own `id` and job output.
+To pick inside a job of your own, use the action as a step:
+
+```yaml
+- id: pick
+  uses: julien777z/runner-picker@main
+  with:
+    preferred: self-hosted, linux, x64
+    fallback: ubuntu-latest
+    token: ${{ secrets.RUNNER_STATUS_TOKEN }}
+```
 
 ## Inputs
 
 | Name | Default | Purpose |
 |---|---|---|
-| `preferred` | required | Comma-separated labels a runner must all carry to be chosen while online |
+| `preferred` (`runner` in the workflow) | required | Comma-separated labels a runner must all carry to be chosen while online |
 | `fallback` | required | Comma-separated labels to use while no such runner is online |
 | `token` | required | Token that can read the self-hosted runners: a fine-grained token with repository **Administration: read** for the repository's runners and, for an organization, **Self-hosted runners: read** for its runners |
 

@@ -1,0 +1,39 @@
+name: Pick Runner
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: Comma-separated labels a runner must all carry to be chosen while online
+        type: string
+        required: true
+      fallback:
+        description: Comma-separated labels to use while no such runner is online
+        type: string
+        required: true
+    secrets:
+      token:
+        description: Token that can read the repository's and organization's self-hosted runners
+        required: true
+    outputs:
+      runs-on:
+        description: JSON label list for fromJSON() in runs-on
+        value: ${{ jobs.pick.outputs.runs-on }}
+
+permissions: {}
+
+jobs:
+  pick:
+    name: Pick Runner
+    runs-on: ubuntu-slim
+    timeout-minutes: 3
+    outputs:
+      runs-on: ${{ steps.pick.outputs.runs-on }}
+    steps:
+      - name: Pick Runner
+        id: pick
+        uses: julien777z/runner-picker@add-runner-picker
+        with:
+          preferred: ${{ inputs.runner }}
+          fallback: ${{ inputs.fallback }}
+          token: ${{ secrets.token }}
